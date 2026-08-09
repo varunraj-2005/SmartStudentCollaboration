@@ -1,0 +1,97 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Cream/Off-white Background (#FAF6ED) */
+    --background: 42 45% 95%;
+    --foreground: 120 15% 15%;
+
+    /* Slightly deeper cream for popovers (#F5F0E1) */
+    --popover: 43 41% 92%;
+    --popover-foreground: 120 15% 15%;
+
+    /* Card background matching popover but elevated */
+    --card: 43 41% 92%;
+    --card-foreground: 120 15% 15%;
+
+    /* Forest Green Primary (#3E5C36) */
+    --primary: 110 26% 29%;
+    --primary-foreground: 42 45% 95%;
+
+    /* Muted secondary - terracotta/gold accent (#C98E5E) */
+    --secondary: 27 50% 58%;
+    --secondary-foreground: 0 0% 100%;
+
+    /* Soft organic muted backgrounds */
+    --muted: 42 20% 88%;
+    --muted-foreground: 120 10% 35%;
+
+    /* Action Highlights */
+    --accent: 110 30% 90%;
+    --accent-foreground: 110 26% 29%;
+
+    /* Destructive soft red */
+    --destructive: 0 70% 60%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 42 20% 82%;
+    --input: 42 20% 82%;
+    --ring: 110 26% 29%;
+
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    /* Dark mode keeping the green natural aesthetics */
+    --background: 120 15% 8%;
+    --foreground: 42 45% 95%;
+
+    --card: 120 15% 11%;
+    --card-foreground: 42 45% 95%;
+
+    --popover: 120 15% 11%;
+    --popover-foreground: 42 45% 95%;
+
+    /* Lighter Green Primary for Dark Mode */
+    --primary: 110 35% 45%;
+    --primary-foreground: 120 15% 8%;
+
+    --secondary: 27 40% 48%;
+    --secondary-foreground: 0 0% 100%;
+
+    --muted: 120 15% 16%;
+    --muted-foreground: 42 20% 70%;
+
+    --accent: 110 40% 20%;
+    --accent-foreground: 110 35% 45%;
+
+    --destructive: 0 62% 30%;
+    --destructive-foreground: 42 45% 95%;
+
+    --border: 120 15% 20%;
+    --input: 120 15% 20%;
+    --ring: 110 35% 45%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: 'Inter', sans-serif;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: 'Fraunces', serif;
+  }
+}
