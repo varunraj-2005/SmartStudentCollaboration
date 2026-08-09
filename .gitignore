@@ -1,0 +1,30 @@
+## .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+*.userprefs
+
+## Logs
+Logs/
+*.log
+
+## Secrets — never commit these
+appsettings.Production.json
+appsettings.Staging.json
+.env
+*.pfx
+*.p12
+
+## OS
+.DS_Store
+Thumbs.db
+
+## Rider / VS Code
+.idea/
+.vscode/
+*.sln.DotSettings.user
+
+## EF Migrations snapshot (keep the Migrations folder, ignore compiled output)
+Migrations/*.Designer.cs.bak
