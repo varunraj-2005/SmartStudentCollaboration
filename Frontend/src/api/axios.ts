@@ -3,7 +3,7 @@ import { useAuthStore } from '../stores/authStore';
 import { AuthResponse } from '../features/auth/types';
 import { ApiResponse } from '../types/common';
 
-const API_URL = import.meta.env.VITE_API_BASE_URL || 'https://localhost:7001';
+const API_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000';
 
 export const apiClient = axios.create({
     baseURL: `${API_URL}/api`,

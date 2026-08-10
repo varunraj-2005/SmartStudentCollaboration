@@ -42,6 +42,7 @@ type RegisterSchema = z.infer<typeof registerSchema>;
 export const RegisterForm = () => {
     const navigate = useNavigate();
     const [departments, setDepartments] = useState<{ id: string, name: string }[]>([]);
+    const [loadingDepartments, setLoadingDepartments] = useState(true);
 
     const { register, handleSubmit, watch, setValue, formState: { errors, isSubmitting } } = useForm<RegisterSchema>({
         resolver: zodResolver(registerSchema),
@@ -55,7 +56,24 @@ export const RegisterForm = () => {
     const role = watch('role');
 
     useEffect(() => {
-        apiClient.get('/departments').then(res => setDepartments(res.data.data)).catch(() => { });
+        let isMounted = true;
+        setLoadingDepartments(true);
+        apiClient.get('/departments')
+            .then(res => {
+                if (isMounted && res.data?.data) {
+                    setDepartments(res.data.data);
+                }
+            })
+            .catch(err => {
+                console.error('Failed to load departments:', err);
+                if (isMounted) {
+                    toast.error('Failed to load departments list. Please make sure the backend is running.');
+                }
+            })
+            .finally(() => {
+                if (isMounted) setLoadingDepartments(false);
+            });
+        return () => { isMounted = false; };
     }, []);
 
     const onSubmit = async (data: RegisterSchema) => {
@@ -131,7 +149,7 @@ export const RegisterForm = () => {
                     <div className="space-y-2">
                         <label className="text-sm font-medium text-foreground">Department</label>
                         <select {...register('studentData.departmentId')} className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:ring-2 focus:ring-primary focus:outline-none transition-all">
-                            <option value="">Select Department...</option>
+                            <option value="">{loadingDepartments ? 'Loading departments...' : 'Select Department...'}</option>
                             {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                         </select>
                         {(errors as any).studentData?.departmentId && <p className="text-sm text-destructive font-medium">{(errors as any).studentData.departmentId.message}</p>}
@@ -165,7 +183,7 @@ export const RegisterForm = () => {
                     <div className="space-y-2">
                         <label className="text-sm font-medium text-foreground">Department</label>
                         <select {...register('teacherData.departmentId')} className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus:ring-2 focus:ring-primary focus:outline-none transition-all">
-                            <option value="">Select Department...</option>
+                            <option value="">{loadingDepartments ? 'Loading departments...' : 'Select Department...'}</option>
                             {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                         </select>
                         {(errors as any).teacherData?.departmentId && <p className="text-sm text-destructive font-medium">{(errors as any).teacherData.departmentId.message}</p>}

@@ -230,18 +230,20 @@ try
             options.IncludeXmlComments(xmlPath);
     });
 
-    // ─── CORS (development — tighten for production) ──────────────────────────
+    // ─── CORS ───────────────────────────────────────────────────────────────
     builder.Services.AddCors(options =>
     {
         options.AddPolicy("DevelopmentCors", policy =>
-            policy.AllowAnyOrigin()
+            policy.SetIsOriginAllowed(_ => true)
                   .AllowAnyMethod()
-                  .AllowAnyHeader());
+                  .AllowAnyHeader()
+                  .AllowCredentials());
 
         options.AddPolicy("ProductionCors", policy =>
-            policy.WithOrigins("https://vsbians.edu", "https://app.vsbians.edu")
+            policy.WithOrigins("https://vsbians.edu", "https://app.vsbians.edu", "http://localhost:5173", "http://localhost:5000", "http://127.0.0.1:5173")
                   .AllowAnyMethod()
-                  .AllowAnyHeader());
+                  .AllowAnyHeader()
+                  .AllowCredentials());
     });
 
     // ─── HttpContextAccessor (needed for IP in audit logs) ────────────────────
@@ -252,6 +254,9 @@ try
 
     // ─── Exception middleware (must be first) ─────────────────────────────────
     app.UseMiddleware<ExceptionMiddleware>();
+
+    // ─── CORS must come early in the middleware pipeline ──────────────────────
+    app.UseCors("DevelopmentCors");
 
     // ─── Swagger ──────────────────────────────────────────────────────────────
     if (app.Environment.IsDevelopment())
@@ -272,10 +277,6 @@ try
         options.MessageTemplate =
             "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0000} ms";
     });
-
-    app.UseHttpsRedirection();
-
-    app.UseCors(app.Environment.IsDevelopment() ? "DevelopmentCors" : "ProductionCors");
 
     app.UseAuthentication();
     app.UseAuthorization();
