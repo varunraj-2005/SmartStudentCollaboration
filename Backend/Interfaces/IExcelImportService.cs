@@ -16,4 +16,11 @@ public interface IExcelImportService
     /// - Returns a full report including row-level errors
     /// </summary>
     Task<ExcelImportResult> ProcessAsync(Stream fileStream, Guid performedByUserId);
+
+    /// <summary>
+    /// Bulk assigns a specific tag to students identified by their email in an uploaded Excel file.
+    /// Uses only the Email column; ignores all other columns.
+    /// Skips students who already have the tag assigned.
+    /// </summary>
+    Task<ExcelImportResult> ProcessByTagAsync(Stream fileStream, Guid tagId, Guid performedByUserId);
 }

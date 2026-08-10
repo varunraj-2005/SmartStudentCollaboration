@@ -13,6 +13,8 @@ import { EventList } from '../features/events/pages/EventList';
 import { AnnouncementList } from '../features/announcements/pages/AnnouncementList';
 import { TaskList } from '../features/tasks/pages/TaskList';
 import { GradingDashboard } from '../features/teacher/pages/GradingDashboard';
+import { TeacherMessagePage } from '../features/teacher/pages/TeacherMessagePage';
+import { TagExcelImportPage } from '../features/teacher/pages/TagExcelImportPage';
 import { AskAi } from '../features/ai/pages/AskAi';
 import { NotificationList } from '../features/notifications/pages/NotificationList';
 
@@ -51,9 +53,18 @@ export const AppRouter = () => {
                             element: <GradingDashboard />,
                         },
                         {
+                            path: 'teacher/message',
+                            element: <TeacherMessagePage />,
+                        },
+                        {
+                            path: 'teacher/assign-tags',
+                            element: <TagExcelImportPage />,
+                        },
+                        {
                             path: 'placements',
                             element: <PlacementBoard />,
                         },
+
                         {
                             path: 'collaborations',
                             element: <CollaborationList />,

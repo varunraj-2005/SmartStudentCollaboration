@@ -278,6 +278,151 @@ public class ExcelImportService : IExcelImportService
         return result;
     }
 
+    public async Task<ExcelImportResult> ProcessByTagAsync(Stream fileStream, Guid tagId, Guid performedByUserId)
+    {
+        var result = new ExcelImportResult();
+
+        var tag = await _db.Tags.FirstOrDefaultAsync(t => t.Id == tagId && t.IsActive);
+        if (tag == null)
+        {
+            throw new InvalidOperationException("Specified tag was not found or is inactive.");
+        }
+
+        using var package = new ExcelPackage(fileStream);
+        var worksheet = package.Workbook.Worksheets.FirstOrDefault()
+            ?? throw new InvalidOperationException("The Excel file contains no worksheets.");
+
+        var headers = GetHeaders(worksheet);
+        int emailCol = FindColumn(headers, "email");
+        if (emailCol < 0 && headers.Length > 0)
+        {
+            // Fallback to first column if header 'email' isn't explicitly named 'email'
+            emailCol = 0;
+        }
+        else if (emailCol < 0)
+        {
+            throw new InvalidOperationException("No columns found in Excel worksheet.");
+        }
+
+        int totalRows = worksheet.Dimension?.Rows ?? 1;
+        result.TotalRows = Math.Max(0, totalRows - 1);
+
+        var emailToStudentId = await _db.StudentProfiles
+            .AsNoTracking()
+            .Include(s => s.User)
+            .ToDictionaryAsync(
+                s => s.User.Email.ToLowerInvariant(),
+                s => s.Id);
+
+        var existingStudentIds = await _db.StudentTags
+            .AsNoTracking()
+            .Where(st => st.TagId == tagId)
+            .Select(st => st.StudentId)
+            .ToListAsync();
+
+        var existingStudentIdsSet = new HashSet<Guid>(existingStudentIds);
+
+        var toAdd = new List<Guid>();
+        var auditEntries = new List<TagAudit>();
+
+        for (int row = 2; row <= totalRows; row++)
+        {
+            var rawEmail = GetCell(worksheet, row, emailCol + 1);
+
+            if (string.IsNullOrWhiteSpace(rawEmail))
+            {
+                result.SkippedEmptyRows++;
+                continue;
+            }
+
+            var email = rawEmail.Trim().ToLowerInvariant();
+            if (!EmailRegex.IsMatch(email))
+            {
+                result.InvalidEmail++;
+                result.Errors.Add(new ExcelRowError
+                {
+                    Row = row,
+                    Email = rawEmail,
+                    Tag = tag.Name,
+                    Action = "ADD",
+                    Reason = $"Invalid email format: '{rawEmail}'"
+                });
+                continue;
+            }
+
+            if (!emailToStudentId.TryGetValue(email, out var studentId))
+            {
+                result.StudentNotFound++;
+                result.Errors.Add(new ExcelRowError
+                {
+                    Row = row,
+                    Email = rawEmail,
+                    Tag = tag.Name,
+                    Action = "ADD",
+                    Reason = $"No student found with email '{email}'"
+                });
+                continue;
+            }
+
+            if (existingStudentIdsSet.Contains(studentId) || toAdd.Contains(studentId))
+            {
+                result.AlreadyAssigned++;
+                result.Errors.Add(new ExcelRowError
+                {
+                    Row = row,
+                    Email = rawEmail,
+                    Tag = tag.Name,
+                    Action = "ADD",
+                    Reason = $"Student already has tag '{tag.Name}'."
+                });
+                continue;
+            }
+
+            toAdd.Add(studentId);
+            existingStudentIdsSet.Add(studentId);
+
+            auditEntries.Add(new TagAudit
+            {
+                Id = Guid.NewGuid(),
+                StudentId = studentId,
+                TagId = tagId,
+                Action = TagAuditAction.Assigned,
+                PerformedBy = performedByUserId,
+                Source = TagSource.ExcelImport
+            });
+            result.SuccessfulAssignments++;
+        }
+
+        if (toAdd.Any())
+        {
+            var newTags = toAdd.Select(sid => new StudentTag
+            {
+                Id = Guid.NewGuid(),
+                StudentId = sid,
+                TagId = tagId,
+                AssignedBy = performedByUserId,
+                Source = TagSource.ExcelImport
+            });
+            await _db.StudentTags.AddRangeAsync(newTags);
+        }
+
+        if (auditEntries.Any())
+        {
+            await _db.TagAudits.AddRangeAsync(auditEntries);
+        }
+
+        if (toAdd.Any())
+        {
+            await _db.SaveChangesAsync();
+        }
+
+        _logger.LogInformation(
+            "Excel tag-by-email import by {UserId}: {Add} added, {Errors} errors from {Total} rows",
+            performedByUserId, result.SuccessfulAssignments, result.ErrorRows, result.TotalRows);
+
+        return result;
+    }
+
     // ─── Helpers ──────────────────────────────────────────────────────────────
 
     private static string[] GetHeaders(ExcelWorksheet ws)

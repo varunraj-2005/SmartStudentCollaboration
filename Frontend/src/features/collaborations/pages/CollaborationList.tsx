@@ -1,18 +1,67 @@
 import React, { useEffect, useState } from 'react';
 import { apiClient } from '../../../api/axios';
-import { Plus, Users, Clock, ArrowRight } from 'lucide-react';
+import { Plus, Users, Clock, ArrowRight, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { toast } from 'sonner';
 
 export const CollaborationList = () => {
     const [collabs, setCollabs] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
+    const [formData, setFormData] = useState({
+        projectTitle: '',
+        description: '',
+        requiredSkills: '',
+        numberOfMembers: 3,
+        deadline: ''
+    });
 
-    useEffect(() => {
+    const fetchCollabs = () => {
+        setLoading(true);
         apiClient.get('/collaborations').then(res => {
-            setCollabs(res.data.data.items || res.data.data);
+            setCollabs(res.data.data.items || res.data.data || []);
             setLoading(false);
         }).catch(() => setLoading(false));
+    };
+
+    useEffect(() => {
+        fetchCollabs();
     }, []);
+
+    const handleCreateProject = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!formData.projectTitle.trim() || !formData.description.trim()) {
+            toast.error('Title and description are required.');
+            return;
+        }
+
+        setSubmitting(true);
+        try {
+            const payload = {
+                projectTitle: formData.projectTitle,
+                description: formData.description,
+                requiredSkills: formData.requiredSkills || null,
+                numberOfMembers: Number(formData.numberOfMembers),
+                deadline: formData.deadline ? new Date(formData.deadline).toISOString() : null
+            };
+            await apiClient.post('/collaborations', payload);
+            toast.success('Project created successfully!');
+            setIsModalOpen(false);
+            setFormData({
+                projectTitle: '',
+                description: '',
+                requiredSkills: '',
+                numberOfMembers: 3,
+                deadline: ''
+            });
+            fetchCollabs();
+        } catch (err: any) {
+            toast.error(err.response?.data?.message || 'Failed to create project.');
+        } finally {
+            setSubmitting(false);
+        }
+    };
 
     return (
         <div className="max-w-7xl mx-auto space-y-6">
@@ -21,7 +70,10 @@ export const CollaborationList = () => {
                     <h1 className="text-3xl font-bold tracking-tight">Collaboration Hub</h1>
                     <p className="text-muted-foreground mt-1">Connect with peers on interesting projects.</p>
                 </div>
-                <button className="inline-flex items-center gap-2 bg-primary text-primary-foreground hover:bg-primary/90 px-4 py-2 rounded-md font-medium text-sm">
+                <button
+                    onClick={() => setIsModalOpen(true)}
+                    className="inline-flex items-center gap-2 bg-primary text-primary-foreground hover:bg-primary/90 px-4 py-2 rounded-md font-medium text-sm transition-colors cursor-pointer"
+                >
                     <Plus className="h-4 w-4" />
                     Create Project
                 </button>
@@ -77,6 +129,97 @@ export const CollaborationList = () => {
                     )}
                 </div>
             )}
+
+            {/* Modal */}
+            {isModalOpen && (
+                <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-card border border-border rounded-xl max-w-lg w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in duration-150">
+                        <div className="flex items-center justify-between border-b border-border pb-3">
+                            <h2 className="text-xl font-bold">Create Collaboration Project</h2>
+                            <button onClick={() => setIsModalOpen(false)} className="text-muted-foreground hover:text-foreground">
+                                <X className="h-5 w-5" />
+                            </button>
+                        </div>
+                        <form onSubmit={handleCreateProject} className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium mb-1">Project Title *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={formData.projectTitle}
+                                    onChange={e => setFormData({ ...formData, projectTitle: e.target.value })}
+                                    placeholder="e.g. AI-Powered Smart Campus App"
+                                    className="w-full px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium mb-1">Description *</label>
+                                <textarea
+                                    required
+                                    rows={3}
+                                    value={formData.description}
+                                    onChange={e => setFormData({ ...formData, description: e.target.value })}
+                                    placeholder="Describe the project goal and scope..."
+                                    className="w-full px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium mb-1">Required Skills (Comma-separated)</label>
+                                <input
+                                    type="text"
+                                    value={formData.requiredSkills}
+                                    onChange={e => setFormData({ ...formData, requiredSkills: e.target.value })}
+                                    placeholder="e.g. React, Node.js, Python, Figma"
+                                    className="w-full px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-sm font-medium mb-1">Total Members Wanted</label>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={50}
+                                        value={formData.numberOfMembers}
+                                        onChange={e => setFormData({ ...formData, numberOfMembers: Number(e.target.value) })}
+                                        className="w-full px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium mb-1">Deadline (Optional)</label>
+                                    <input
+                                        type="date"
+                                        value={formData.deadline}
+                                        onChange={e => setFormData({ ...formData, deadline: e.target.value })}
+                                        className="w-full px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="flex justify-end gap-3 pt-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsModalOpen(false)}
+                                    className="px-4 py-2 border border-border rounded-md text-sm font-medium hover:bg-muted"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={submitting}
+                                    className="px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
+                                >
+                                    {submitting ? 'Creating...' : 'Create Project'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
+

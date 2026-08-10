@@ -94,6 +94,50 @@ public class ExcelImportController : ControllerBase
     }
 
     /// <summary>
+    /// Upload an Excel file containing student email IDs to assign a selected tag to all of them.
+    /// Reads email column (or 1st column) and ignores all other columns.
+    /// </summary>
+    [HttpPost("excel-by-tag")]
+    [RequestSizeLimit(10 * 1024 * 1024)]
+    [Consumes("multipart/form-data")]
+    public async Task<IActionResult> ImportTagsByEmail([FromQuery] Guid tagId, IFormFile file)
+    {
+        if (tagId == Guid.Empty)
+            return BadRequest(ApiResponse<object>.Fail("Tag ID must be provided."));
+
+        if (file == null || file.Length == 0)
+            return BadRequest(ApiResponse<object>.Fail("No file uploaded."));
+
+        var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
+        if (ext != ".xlsx" && ext != ".xls")
+            return BadRequest(ApiResponse<object>.Fail("Invalid file type. Only .xlsx and .xls files are accepted."));
+
+        var userId = GetUserId();
+
+        try
+        {
+            await using var stream = file.OpenReadStream();
+            var result = await _importer.ProcessByTagAsync(stream, tagId, userId);
+
+            var message = result.SuccessfulAssignments > 0
+                ? $"Tag import complete: {result.SuccessfulAssignments} assigned, {result.AlreadyAssigned} skipped (already assigned), {result.ErrorRows} errors."
+                : "Tag import complete with no new assignments.";
+
+            return Ok(ApiResponse<ExcelImportResult>.Ok(result, message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(ApiResponse<object>.Fail(ex.Message));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Excel import by tag failed for user {UserId}", userId);
+            return StatusCode(500, ApiResponse<object>.ServerError("Excel processing failed. Verify the file format and try again."));
+        }
+    }
+
+
+    /// <summary>
     /// Download a sample Excel template with the correct column structure.
     /// </summary>
     [HttpGet("template")]

@@ -1,29 +1,75 @@
 import { useEffect, useState } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
 import { apiClient } from '../../../api/axios';
-import { FileText, Calendar, Plus, Activity, BookOpen, Clock } from 'lucide-react';
+import { FileText, Calendar, Plus, Activity, BookOpen, Clock, MessageSquare, FileSpreadsheet, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { toast } from 'sonner';
 
 export const TeacherDashboard = () => {
     const { user } = useAuthStore();
     const [assignments, setAssignments] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
+    const [isModalOpen, setIsModalOpen] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
+
+    const [assignmentForm, setAssignmentForm] = useState({
+        title: '',
+        subject: '',
+        description: '',
+        dueDate: '',
+        maximumMarks: 100
+    });
+
+    const fetchDashboardData = async () => {
+        try {
+            const res = await apiClient.get('/assignments');
+            setAssignments(res.data.data?.items || []);
+        } catch (err: any) {
+            setError('Failed to load dashboard data');
+        } finally {
+            setLoading(false);
+        }
+    };
 
     useEffect(() => {
-        const fetchDashboardData = async () => {
-            try {
-                // Fetch real teacher assignments instead of fake dashboard endpoint
-                const res = await apiClient.get('/assignments');
-                setAssignments(res.data.data?.items || []);
-            } catch (err: any) {
-                setError('Failed to load dashboard data');
-            } finally {
-                setLoading(false);
-            }
-        };
         fetchDashboardData();
     }, []);
+
+    const handleCreateAssignment = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!assignmentForm.title.trim() || !assignmentForm.subject.trim() || !assignmentForm.description.trim() || !assignmentForm.dueDate) {
+            toast.error('Please fill in all required assignment fields.');
+            return;
+        }
+
+        setSubmitting(true);
+        try {
+            const payload = {
+                title: assignmentForm.title,
+                subject: assignmentForm.subject,
+                description: assignmentForm.description,
+                dueDate: new Date(assignmentForm.dueDate).toISOString(),
+                maximumMarks: Number(assignmentForm.maximumMarks),
+                allowResubmission: true
+            };
+            await apiClient.post('/assignments', payload);
+            toast.success('Assignment created successfully!');
+            setIsModalOpen(false);
+            setAssignmentForm({
+                title: '',
+                subject: '',
+                description: '',
+                dueDate: '',
+                maximumMarks: 100
+            });
+            fetchDashboardData();
+        } catch (err: any) {
+            toast.error(err.response?.data?.message || 'Failed to create assignment.');
+        } finally {
+            setSubmitting(false);
+        }
+    };
 
     if (loading) return <div className="p-8 text-center animate-pulse text-muted-foreground font-medium">Loading professor dashboard...</div>;
 
@@ -37,18 +83,38 @@ export const TeacherDashboard = () => {
     }
 
     const activeAssignmentsCount = assignments.length;
-    // We calculate pending pseudo-values based on real active assignments fetched
     const estimatedPendingSubmissions = activeAssignmentsCount > 0 ? activeAssignmentsCount * 12 : 0;
 
     return (
         <div className="max-w-7xl mx-auto space-y-8">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-3xl font-heading font-bold tracking-tight text-foreground">Welcome back, Professor {user?.name?.split(' ').pop()}!</h1>
-                    <p className="text-muted-foreground text-sm mt-1">Here is a quick summary of your academic responsibilities.</p>
+                    <h1 className="text-3xl font-heading font-bold tracking-tight text-foreground">
+                        Welcome back, Professor {user?.name?.split(' ').pop()}!
+                    </h1>
+                    <p className="text-muted-foreground text-sm mt-1">
+                        Here is a quick summary of your academic responsibilities.
+                    </p>
                 </div>
-                <div className="flex gap-3">
-                    <button className="inline-flex items-center gap-2 bg-primary text-primary-foreground hover:bg-primary/90 px-4 py-2 rounded-lg font-medium text-sm transition-colors shadow-sm">
+                <div className="flex flex-wrap gap-3">
+                    <Link
+                        to="/teacher/message"
+                        className="inline-flex items-center gap-2 bg-secondary text-secondary-foreground hover:bg-secondary/90 px-4 py-2 rounded-lg font-medium text-sm transition-colors shadow-sm cursor-pointer"
+                    >
+                        <MessageSquare className="h-4 w-4" />
+                        Write Message
+                    </Link>
+                    <Link
+                        to="/teacher/assign-tags"
+                        className="inline-flex items-center gap-2 bg-muted text-foreground border border-border hover:bg-muted/80 px-4 py-2 rounded-lg font-medium text-sm transition-colors shadow-sm cursor-pointer"
+                    >
+                        <FileSpreadsheet className="h-4 w-4 text-primary" />
+                        Assign Tags via Excel
+                    </Link>
+                    <button
+                        onClick={() => setIsModalOpen(true)}
+                        className="inline-flex items-center gap-2 bg-primary text-primary-foreground hover:bg-primary/90 px-4 py-2 rounded-lg font-medium text-sm transition-colors shadow-sm cursor-pointer"
+                    >
                         <Plus className="h-4 w-4" />
                         New Assignment
                     </button>
@@ -125,6 +191,99 @@ export const TeacherDashboard = () => {
                     </div>
                 </div>
             </div>
+
+            {/* Create Assignment Modal */}
+            {isModalOpen && (
+                <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-card border border-border rounded-xl max-w-lg w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in duration-150">
+                        <div className="flex items-center justify-between border-b border-border pb-3">
+                            <h2 className="text-xl font-bold font-heading">Create New Assignment</h2>
+                            <button onClick={() => setIsModalOpen(false)} className="text-muted-foreground hover:text-foreground">
+                                <X className="h-5 w-5" />
+                            </button>
+                        </div>
+                        <form onSubmit={handleCreateAssignment} className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium mb-1">Assignment Title *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={assignmentForm.title}
+                                    onChange={e => setAssignmentForm({ ...assignmentForm, title: e.target.value })}
+                                    placeholder="e.g. Distributed Systems Lab 3"
+                                    className="w-full px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium mb-1">Subject / Course *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={assignmentForm.subject}
+                                    onChange={e => setAssignmentForm({ ...assignmentForm, subject: e.target.value })}
+                                    placeholder="e.g. CS401 - Cloud Computing"
+                                    className="w-full px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium mb-1">Description *</label>
+                                <textarea
+                                    required
+                                    rows={3}
+                                    value={assignmentForm.description}
+                                    onChange={e => setAssignmentForm({ ...assignmentForm, description: e.target.value })}
+                                    placeholder="Provide detailed instructions..."
+                                    className="w-full px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-sm font-medium mb-1">Due Date *</label>
+                                    <input
+                                        type="datetime-local"
+                                        required
+                                        value={assignmentForm.dueDate}
+                                        onChange={e => setAssignmentForm({ ...assignmentForm, dueDate: e.target.value })}
+                                        className="w-full px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium mb-1">Max Marks</label>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        max={1000}
+                                        value={assignmentForm.maximumMarks}
+                                        onChange={e => setAssignmentForm({ ...assignmentForm, maximumMarks: Number(e.target.value) })}
+                                        className="w-full px-3 py-2 border border-border rounded-md bg-background text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="flex justify-end gap-3 pt-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsModalOpen(false)}
+                                    className="px-4 py-2 border border-border rounded-md text-sm font-medium hover:bg-muted"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={submitting}
+                                    className="px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:bg-primary/90 disabled:opacity-50"
+                                >
+                                    {submitting ? 'Posting...' : 'Post Assignment'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };
+
