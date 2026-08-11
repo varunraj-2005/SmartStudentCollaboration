@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { apiClient } from '../../../api/axios';
-import { Upload, FileSpreadsheet, Tag as TagIcon, ArrowLeft, AlertCircle, CheckCircle, Info, Plus, UserPlus, Users, Trash2, X } from 'lucide-react';
+import { Upload, FileSpreadsheet, Tag as TagIcon, ArrowLeft, CheckCircle, Info, Plus, UserPlus, Users, Trash2, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 

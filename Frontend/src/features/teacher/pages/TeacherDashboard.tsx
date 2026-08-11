@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuthStore } from '../../../stores/authStore';
 import { apiClient } from '../../../api/axios';
-import { FileText, Calendar, Plus, Activity, BookOpen, Clock, MessageSquare, FileSpreadsheet, X } from 'lucide-react';
+import { FileText, Calendar, Plus, Activity, MessageSquare, FileSpreadsheet, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 
