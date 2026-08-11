@@ -20,8 +20,6 @@ public class CreateTagRequest
 {
     [Required]
     [MaxLength(100)]
-    [RegularExpression(@"^[A-Z0-9_]+$",
-        ErrorMessage = "Tag name must be UPPER_SNAKE_CASE (letters, numbers, underscores only).")]
     public string Name { get; set; } = string.Empty;
 
     [MaxLength(500)]

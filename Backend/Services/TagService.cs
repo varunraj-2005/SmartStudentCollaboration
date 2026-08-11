@@ -55,8 +55,9 @@ public class TagService : ITagService
     public async Task<TagDto> CreateTagAsync(CreateTagRequest request, Guid createdByUserId)
     {
         // Tag names must be unique (case-insensitive)
-        var name = request.Name.Trim().ToUpperInvariant();
-        if (await _db.Tags.AnyAsync(t => t.Name == name))
+        var name = request.Name.Trim();
+        var lowerName = name.ToLower();
+        if (await _db.Tags.AnyAsync(t => t.Name.ToLower() == lowerName))
             throw new ArgumentException($"Tag '{name}' already exists.");
 
         var tag = new Tag
