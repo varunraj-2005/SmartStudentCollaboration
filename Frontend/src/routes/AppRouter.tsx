@@ -8,6 +8,7 @@ import { CollaborationList } from '../features/collaborations/pages/Collaboratio
 import { CollaborationDetail } from '../features/collaborations/pages/CollaborationDetail';
 import { StudentProfile } from '../features/student/pages/StudentProfile';
 import { AssignmentList } from '../features/assignments/pages/AssignmentList';
+import { AssignmentDetail } from '../features/assignments/pages/AssignmentDetail';
 import { PlacementBoard } from '../features/placements/pages/PlacementBoard';
 import { EventList } from '../features/events/pages/EventList';
 import { AnnouncementList } from '../features/announcements/pages/AnnouncementList';
@@ -47,6 +48,10 @@ export const AppRouter = () => {
                         {
                             path: 'assignments',
                             element: <AssignmentList />,
+                        },
+                        {
+                            path: 'assignments/:id',
+                            element: <AssignmentDetail />,
                         },
                         {
                             path: 'assignments/:id/grade',

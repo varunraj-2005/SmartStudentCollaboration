@@ -36,6 +36,14 @@ public class TeachersController : ControllerBase
         catch (KeyNotFoundException ex) { return NotFound(ApiResponse<object>.NotFound(ex.Message)); }
     }
 
+    [HttpGet("stats")]
+    [Authorize(Policy = "StaffOrAdmin")]
+    public async Task<IActionResult> GetStats()
+    {
+        var stats = await _teachers.GetTeacherStatsAsync(GetUserId());
+        return Ok(ApiResponse<TeacherStatsDto>.Ok(stats));
+    }
+
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> GetById(Guid id)
     {

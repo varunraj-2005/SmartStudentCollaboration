@@ -31,7 +31,7 @@ export const GradingDashboard = () => {
         if (!selectedSubmission) return;
         try {
             await apiClient.put(`/assignments/submissions/${selectedSubmission.id}/grade`, {
-                marksObtained: Number(gradeScore),
+                marks: Number(gradeScore),
                 feedback: gradeFeedback
             });
             toast.success('Graded successfully!');
@@ -54,14 +54,16 @@ export const GradingDashboard = () => {
                     {submissions.map(s => (
                         <button
                             key={s.id}
-                            onClick={() => { setSelectedSubmission(s); setGradeScore(s.marksObtained?.toString() || ''); setGradeFeedback(s.feedback || ''); }}
+                            onClick={() => { setSelectedSubmission(s); setGradeScore(s.marks?.toString() || ''); setGradeFeedback(s.teacherFeedback || ''); }}
                             className={`w-full text-left p-3 rounded-lg border flex flex-col gap-1 transition-colors ${selectedSubmission?.id === s.id ? 'bg-primary text-primary-foreground border-primary' : 'bg-muted/50 border-border hover:bg-muted'}`}
                         >
                             <div className="flex justify-between items-center w-full">
                                 <span className="font-semibold text-sm truncate">{s.studentName}</span>
                                 {s.status === 'Graded' ? <CheckCircle2 className="h-4 w-4 text-green-500" /> : <XCircle className="h-4 w-4 text-muted-foreground" />}
                             </div>
-                            <div className={`text-xs ${selectedSubmission?.id === s.id ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>{s.status} &bull; {s.submittedAt ? new Date(s.submittedAt).toLocaleDateString() : 'N/A'}</div>
+                            <div className={`text-xs ${selectedSubmission?.id === s.id ? 'text-primary-foreground/80' : 'text-muted-foreground'}`}>
+                                {s.rollNumber ? `Roll: ${s.rollNumber} • ` : ''}{s.status} &bull; {s.submittedAt ? new Date(s.submittedAt).toLocaleDateString() : 'N/A'}
+                            </div>
                         </button>
                     ))}
                     {submissions.length === 0 && <p className="text-sm text-muted-foreground text-center py-4">No submissions yet.</p>}
@@ -78,27 +80,27 @@ export const GradingDashboard = () => {
                         <div className="flex items-start justify-between border-b border-border pb-4">
                             <div>
                                 <h2 className="text-2xl font-bold">{selectedSubmission.studentName}</h2>
+                                {selectedSubmission.rollNumber && <p className="text-xs text-muted-foreground">Roll No: {selectedSubmission.rollNumber}</p>}
                                 <p className="text-primary font-medium text-sm mt-1">Status: {selectedSubmission.status}</p>
                             </div>
                             <a
-                                href={selectedSubmission.googleDriveFileUrl}
+                                href={selectedSubmission.viewUrl || selectedSubmission.googleDriveUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="bg-muted hover:bg-muted/80 text-foreground px-4 py-2 rounded text-sm font-semibold border border-border transition-colors"
+                                className="bg-primary text-primary-foreground hover:bg-primary/90 px-4 py-2 rounded text-sm font-semibold border border-border transition-colors flex items-center gap-1.5 shadow-sm"
                             >
-                                View Attachment
+                                Open Google Drive Link
                             </a>
                         </div>
 
                         <div className="space-y-4 pt-4 border-b border-border pb-6">
                             <div>
-                                <label className="text-sm font-semibold mb-1 block">Marks Obtained</label>
+                                <label className="text-sm font-semibold mb-1 block">Marks Awarded</label>
                                 <input
                                     type="number"
                                     value={gradeScore}
                                     onChange={e => setGradeScore(e.target.value)}
                                     className="flex h-10 w-full md:w-1/3 rounded-md border border-input bg-background px-3 py-2 text-sm"
-                                    disabled={selectedSubmission.status !== 'Submitted' && selectedSubmission.status !== 'Late'}
                                 />
                             </div>
                             <div>
@@ -107,7 +109,6 @@ export const GradingDashboard = () => {
                                     value={gradeFeedback}
                                     onChange={e => setGradeFeedback(e.target.value)}
                                     className="flex min-h-[100px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                                    disabled={selectedSubmission.status !== 'Submitted' && selectedSubmission.status !== 'Late'}
                                 />
                             </div>
                         </div>

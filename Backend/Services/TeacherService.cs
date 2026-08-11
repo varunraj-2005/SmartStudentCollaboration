@@ -73,6 +73,100 @@ public class TeacherService : ITeacherService
         return Map(tp);
     }
 
+    public async Task<TeacherStatsDto> GetTeacherStatsAsync(Guid teacherUserId)
+    {
+        var totalStudentsCount = await _db.StudentProfiles
+            .AsNoTracking()
+            .Where(s => s.User.IsActive)
+            .CountAsync();
+
+        var assignments = await _db.Assignments
+            .AsNoTracking()
+            .Where(a => a.CreatedBy == teacherUserId && a.IsActive)
+            .OrderByDescending(a => a.CreatedAt)
+            .ToListAsync();
+
+        var assignmentIds = assignments.Select(a => a.Id).ToList();
+        var submissions = await _db.AssignmentSubmissions
+            .AsNoTracking()
+            .Where(s => assignmentIds.Contains(s.AssignmentId))
+            .ToListAsync();
+
+        var pendingAssignmentsSummary = new List<PendingSubmissionSummaryDto>();
+        int totalPendingSubmissions = 0;
+        int totalSubmissionsReceived = submissions.Count;
+
+        foreach (var a in assignments)
+        {
+            int submittedCount = submissions.Count(s => s.AssignmentId == a.Id);
+            int pendingCount = Math.Max(0, totalStudentsCount - submittedCount);
+            totalPendingSubmissions += pendingCount;
+
+            pendingAssignmentsSummary.Add(new PendingSubmissionSummaryDto
+            {
+                AssignmentId = a.Id,
+                Title = a.Title,
+                Subject = a.Subject,
+                DueDate = a.DueDate,
+                TotalStudentsTargeted = totalStudentsCount,
+                SubmittedCount = submittedCount,
+                PendingCount = pendingCount
+            });
+        }
+
+        var announcements = await _db.Announcements
+            .AsNoTracking()
+            .Where(a => a.CreatedBy == teacherUserId && a.IsActive)
+            .OrderByDescending(a => a.CreatedAt)
+            .ToListAsync();
+
+        var announcementIds = announcements.Select(a => a.Id).ToList();
+        var notifications = await _db.Notifications
+            .AsNoTracking()
+            .Where(n => n.AnnouncementId.HasValue && announcementIds.Contains(n.AnnouncementId.Value))
+            .ToListAsync();
+
+        var unviewedMessagesSummary = new List<UnviewedMessageSummaryDto>();
+        int totalUnviewedMessages = 0;
+        int totalStudentsReached = notifications.Count;
+
+        foreach (var ann in announcements)
+        {
+            var annNotifications = notifications.Where(n => n.AnnouncementId == ann.Id).ToList();
+            int readCount = annNotifications.Count(n => n.IsRead);
+            int unviewedCount = annNotifications.Count(n => !n.IsRead);
+            totalUnviewedMessages += unviewedCount;
+
+            unviewedMessagesSummary.Add(new UnviewedMessageSummaryDto
+            {
+                AnnouncementId = ann.Id,
+                Title = ann.Title,
+                CreatedAt = ann.CreatedAt,
+                TotalStudentsReached = annNotifications.Count,
+                ReadCount = readCount,
+                UnviewedCount = unviewedCount
+            });
+        }
+
+        int customTagsCount = await _db.Tags
+            .AsNoTracking()
+            .Where(t => t.CreatedBy == teacherUserId && t.IsActive)
+            .CountAsync();
+
+        return new TeacherStatsDto
+        {
+            ActiveAssignmentsCount = assignments.Count,
+            TotalSubmissionsReceivedCount = totalSubmissionsReceived,
+            StudentsPendingSubmissionCount = totalPendingSubmissions,
+            TotalMessagesSentCount = announcements.Count,
+            UnviewedMessagesCount = totalUnviewedMessages,
+            TotalStudentsReachedByMessages = totalStudentsReached,
+            CustomTagsCount = customTagsCount,
+            PendingAssignmentsSummary = pendingAssignmentsSummary,
+            UnviewedMessagesSummary = unviewedMessagesSummary
+        };
+    }
+
     private Task<TeacherProfile?> Load(
         Func<IQueryable<TeacherProfile>, Task<TeacherProfile?>> query) =>
         query(_db.TeacherProfiles.AsNoTracking()

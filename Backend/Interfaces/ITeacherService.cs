@@ -8,4 +8,5 @@ public interface ITeacherService
     Task<TeacherProfileDto> GetProfileByUserIdAsync(Guid userId);
     Task<TeacherProfileDto> UpdateProfileAsync(Guid teacherProfileId, UpdateTeacherProfileRequest request, Guid requestingUserId);
     Task<List<TeacherProfileDto>> GetAllTeachersAsync();
+    Task<TeacherStatsDto> GetTeacherStatsAsync(Guid teacherUserId);
 }

@@ -21,10 +21,18 @@ export const TeacherDashboard = () => {
         maximumMarks: 100
     });
 
+    const [stats, setStats] = useState<any>(null);
+
     const fetchDashboardData = async () => {
         try {
-            const res = await apiClient.get('/assignments');
-            setAssignments(res.data.data?.items || []);
+            const [assignmentsRes, statsRes] = await Promise.all([
+                apiClient.get('/assignments'),
+                apiClient.get('/teachers/stats').catch(() => null)
+            ]);
+            setAssignments(assignmentsRes.data.data?.items || assignmentsRes.data.data || []);
+            if (statsRes?.data?.data) {
+                setStats(statsRes.data.data);
+            }
         } catch (err: any) {
             setError('Failed to load dashboard data');
         } finally {
@@ -82,8 +90,10 @@ export const TeacherDashboard = () => {
         );
     }
 
-    const activeAssignmentsCount = assignments.length;
-    const estimatedPendingSubmissions = activeAssignmentsCount > 0 ? activeAssignmentsCount * 12 : 0;
+    const activeAssignmentsCount = stats?.activeAssignmentsCount ?? assignments.length;
+    const pendingSubmissionsCount = stats?.studentsPendingSubmissionCount ?? 0;
+    const unviewedMessagesCount = stats?.unviewedMessagesCount ?? 0;
+    const customTagsCount = stats?.customTagsCount ?? 0;
 
     return (
         <div className="max-w-7xl mx-auto space-y-8">
@@ -93,7 +103,7 @@ export const TeacherDashboard = () => {
                         Welcome back, Professor {user?.name?.split(' ').pop()}!
                     </h1>
                     <p className="text-muted-foreground text-sm mt-1">
-                        Here is a quick summary of your academic responsibilities.
+                        Here is a real-time summary of student submissions, messages, and tags.
                     </p>
                 </div>
                 <div className="flex flex-wrap gap-3">
@@ -109,7 +119,7 @@ export const TeacherDashboard = () => {
                         className="inline-flex items-center gap-2 bg-muted text-foreground border border-border hover:bg-muted/80 px-4 py-2 rounded-lg font-medium text-sm transition-colors shadow-sm cursor-pointer"
                     >
                         <FileSpreadsheet className="h-4 w-4 text-primary" />
-                        Assign Tags via Excel
+                        Custom Tags & Excel
                     </Link>
                     <button
                         onClick={() => setIsModalOpen(true)}
@@ -123,67 +133,135 @@ export const TeacherDashboard = () => {
 
             {/* Stats Grid */}
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-2xl border border-border bg-primary/5 p-6 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden">
+                {/* Pending Submissions Card */}
+                <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-6 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden">
                     <div className="absolute top-0 right-0 p-4 opacity-10">
-                        <FileText className="h-16 w-16 text-primary" />
+                        <FileText className="h-16 w-16 text-destructive" />
                     </div>
                     <div className="flex flex-row items-center justify-between pb-2 relative z-10">
-                        <h3 className="text-sm font-semibold text-primary">Pending Grading</h3>
+                        <h3 className="text-sm font-semibold text-destructive">Students Not Submitted</h3>
                     </div>
-                    <div className="text-4xl font-heading font-extrabold text-primary relative z-10">
-                        {estimatedPendingSubmissions}
+                    <div className="text-4xl font-heading font-extrabold text-destructive relative z-10">
+                        {pendingSubmissionsCount}
                     </div>
-                    <p className="text-xs text-primary/80 mt-2 relative z-10 font-medium font-sans">Submissions awaiting review</p>
+                    <p className="text-xs text-destructive/80 mt-2 relative z-10 font-medium font-sans">Students pending submission</p>
                 </div>
 
+                {/* Unviewed Messages Card */}
+                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-6 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden">
+                    <div className="absolute top-0 right-0 p-4 opacity-10">
+                        <MessageSquare className="h-16 w-16 text-amber-600" />
+                    </div>
+                    <div className="flex flex-row items-center justify-between pb-2 relative z-10">
+                        <h3 className="text-sm font-semibold text-amber-700">Unviewed Messages</h3>
+                    </div>
+                    <div className="text-4xl font-heading font-extrabold text-amber-600 relative z-10">
+                        {unviewedMessagesCount}
+                    </div>
+                    <p className="text-xs text-amber-700/80 mt-2 relative z-10 font-medium font-sans">Students haven't read messages</p>
+                </div>
+
+                {/* Active Assignments Card */}
                 <div className="rounded-2xl border border-border bg-card p-6 shadow-sm hover:shadow-md transition-shadow">
                     <div className="flex flex-row items-center justify-between pb-2">
                         <h3 className="text-sm font-medium text-foreground">Active Assignments</h3>
-                        <Activity className="h-4 w-4 text-secondary" />
+                        <Activity className="h-4 w-4 text-primary" />
                     </div>
                     <div className="text-3xl font-heading font-bold">{activeAssignmentsCount}</div>
+                    <p className="text-xs text-muted-foreground mt-2 font-medium">Coursework posted</p>
                 </div>
 
+                {/* Custom Tags Card */}
                 <div className="rounded-2xl border border-border bg-card p-6 shadow-sm hover:shadow-md transition-shadow">
                     <div className="flex flex-row items-center justify-between pb-2">
-                        <h3 className="text-sm font-medium text-foreground">Upcoming Classes</h3>
+                        <h3 className="text-sm font-medium text-foreground">Custom Tags</h3>
                         <Calendar className="h-4 w-4 text-secondary" />
                     </div>
-                    <div className="text-3xl font-heading font-bold text-muted-foreground">-</div>
+                    <div className="text-3xl font-heading font-bold">{customTagsCount}</div>
+                    <p className="text-xs text-muted-foreground mt-2 font-medium">Teacher custom tags</p>
                 </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-4">
+                {/* Pending Submissions Breakdown Widget */}
                 <div className="bg-card border border-border rounded-2xl p-6 shadow-sm">
                     <h2 className="font-bold font-heading text-xl mb-4 flex items-center justify-between">
-                        Recent Assignments Created
+                        <span className="flex items-center gap-2">
+                            <FileText className="h-5 w-5 text-destructive" />
+                            Pending Submissions by Assignment
+                        </span>
                         <Link to="/assignments" className="text-sm text-primary hover:underline font-medium font-sans">View All</Link>
                     </h2>
                     <div className="space-y-4">
-                        {assignments.length === 0 ? (
+                        {(!stats?.pendingAssignmentsSummary || stats.pendingAssignmentsSummary.length === 0) ? (
                             <div className="p-4 rounded-xl border border-dashed border-border bg-muted/40 text-center">
                                 <BookOpen className="h-8 w-8 mx-auto text-muted-foreground/60 mb-2" />
-                                <p className="text-sm text-muted-foreground font-medium">No assignments posted yet.</p>
+                                <p className="text-sm text-muted-foreground font-medium">No active assignments to track.</p>
                             </div>
                         ) : (
-                            assignments.slice(0, 3).map(assignment => (
-                                <div key={assignment.id} className="flex flex-col p-4 bg-muted/30 rounded-xl border border-border/50 hover:bg-muted/50 transition-colors">
+                            stats.pendingAssignmentsSummary.map((item: any) => (
+                                <div key={item.assignmentId} className="flex flex-col p-4 bg-muted/30 rounded-xl border border-border/50 hover:bg-muted/50 transition-colors">
                                     <div className="flex items-center justify-between">
-                                        <p className="font-semibold font-heading text-sm text-primary">{assignment.title}</p>
-                                        <div className="flex gap-2">
-                                            <span className="bg-secondary/20 text-secondary text-xs px-2 py-0.5 rounded-full font-medium">
-                                                {assignment.subject}
+                                        <p className="font-semibold font-heading text-sm text-primary">{item.title}</p>
+                                        <span className="bg-secondary/20 text-secondary text-xs px-2 py-0.5 rounded-full font-medium">
+                                            {item.subject}
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center justify-between mt-3 text-xs">
+                                        <div className="flex items-center gap-3">
+                                            <span className="text-destructive font-bold">
+                                                {item.pendingCount} Pending
+                                            </span>
+                                            <span className="text-muted-foreground">
+                                                • {item.submittedCount} Submitted
                                             </span>
                                         </div>
-                                    </div>
-                                    <div className="flex items-center gap-4 mt-3">
-                                        <div className="flex items-center gap-1.5 text-xs text-muted-foreground font-medium">
-                                            <Clock className="w-3.5 h-3.5" />
-                                            Due: {new Date(assignment.dueDate).toLocaleDateString()}
-                                        </div>
-                                        <Link to={`/assignments/${assignment.id}`} className="ml-auto text-xs font-semibold text-primary hover:underline">
-                                            View Submissions
+                                        <Link to={`/assignments/${item.assignmentId}/grade`} className="text-xs font-semibold text-primary hover:underline">
+                                            Check & Grade
                                         </Link>
+                                    </div>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                </div>
+
+                {/* Unviewed Messages Breakdown Widget */}
+                <div className="bg-card border border-border rounded-2xl p-6 shadow-sm">
+                    <h2 className="font-bold font-heading text-xl mb-4 flex items-center justify-between">
+                        <span className="flex items-center gap-2">
+                            <MessageSquare className="h-5 w-5 text-amber-600" />
+                            Message Read Status
+                        </span>
+                        <Link to="/teacher/message" className="text-sm text-primary hover:underline font-medium font-sans">New Message</Link>
+                    </h2>
+                    <div className="space-y-4">
+                        {(!stats?.unviewedMessagesSummary || stats.unviewedMessagesSummary.length === 0) ? (
+                            <div className="p-4 rounded-xl border border-dashed border-border bg-muted/40 text-center">
+                                <MessageSquare className="h-8 w-8 mx-auto text-muted-foreground/60 mb-2" />
+                                <p className="text-sm text-muted-foreground font-medium">No messages sent yet.</p>
+                            </div>
+                        ) : (
+                            stats.unviewedMessagesSummary.map((item: any) => (
+                                <div key={item.announcementId} className="flex flex-col p-4 bg-muted/30 rounded-xl border border-border/50 hover:bg-muted/50 transition-colors">
+                                    <div className="flex items-center justify-between">
+                                        <p className="font-semibold font-heading text-sm text-foreground">{item.title}</p>
+                                        <span className="text-xs text-muted-foreground">
+                                            {new Date(item.createdAt).toLocaleDateString()}
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center justify-between mt-3 text-xs">
+                                        <div className="flex items-center gap-3">
+                                            <span className="text-amber-600 font-bold">
+                                                {item.unviewedCount} Unviewed
+                                            </span>
+                                            <span className="text-green-600 font-semibold">
+                                                • {item.readCount} Read
+                                            </span>
+                                            <span className="text-muted-foreground">
+                                                (Total: {item.totalStudentsReached})
+                                            </span>
+                                        </div>
                                     </div>
                                 </div>
                             ))
