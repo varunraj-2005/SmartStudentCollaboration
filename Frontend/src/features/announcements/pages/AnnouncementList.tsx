@@ -54,10 +54,27 @@ export const AnnouncementList = () => {
                                     </div>
                                 </div>
 
-                                <p className="text-sm font-medium text-primary mb-3">Posted by {a.authorName} ({a.departmentName || 'General'})</p>
+                                <div className="flex items-center gap-2 mb-3">
+                                    <p className="text-sm font-medium text-primary">
+                                        Posted by {a.createdByName || a.authorName || 'Faculty / Administration'}
+                                    </p>
+                                    {a.targetTagNames && a.targetTagNames.length > 0 ? (
+                                        <div className="flex gap-1">
+                                            {a.targetTagNames.map((tag: string) => (
+                                                <span key={tag} className="text-[10px] bg-primary/10 text-primary px-2 py-0.5 rounded font-semibold">
+                                                    #{tag}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <span className="text-[10px] bg-secondary text-secondary-foreground px-2 py-0.5 rounded font-semibold">
+                                            General Broadcast
+                                        </span>
+                                    )}
+                                </div>
 
-                                <div className="text-foreground/90 whitespace-pre-wrap leading-relaxed text-sm bg-muted/30 p-4 rounded-lg">
-                                    {a.content}
+                                <div className="text-foreground/90 whitespace-pre-wrap leading-relaxed text-sm bg-muted/30 p-4 rounded-lg border border-border/40 shadow-inner">
+                                    {a.message || a.content || 'No description provided.'}
                                 </div>
                             </div>
                         </div>

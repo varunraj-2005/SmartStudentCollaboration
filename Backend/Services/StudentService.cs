@@ -30,8 +30,37 @@ public class StudentService : IStudentService
             .Include(s => s.StudentSkills).ThenInclude(ss => ss.Skill)
             .Include(s => s.StudentTags).ThenInclude(st => st.Tag)
             .Include(s => s.CareerProfile)
-            .FirstOrDefaultAsync(s => s.UserId == userId)
-            ?? throw new KeyNotFoundException("Student profile not found.");
+            .FirstOrDefaultAsync(s => s.UserId == userId);
+
+        if (profile is null)
+        {
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId);
+            if (user is null)
+                throw new KeyNotFoundException("User not found.");
+
+            var dept = await _db.Departments.FirstOrDefaultAsync(d => d.IsActive);
+            if (dept is null)
+            {
+                dept = new Entities.Department { Id = Guid.NewGuid(), Name = "General Science & Engineering", Code = "GSE", IsActive = true };
+                await _db.Departments.AddAsync(dept);
+                await _db.SaveChangesAsync();
+            }
+
+            var newProfile = new StudentProfile
+            {
+                Id           = Guid.NewGuid(),
+                UserId       = user.Id,
+                RollNumber   = "STU-" + user.Id.ToString()[..6].ToUpperInvariant(),
+                DepartmentId = dept.Id,
+                Year         = 1,
+                Section      = "A"
+            };
+            await _db.StudentProfiles.AddAsync(newProfile);
+            await _db.SaveChangesAsync();
+
+            return await GetProfileAsync(newProfile.Id);
+        }
+
         return MapToDto(profile);
     }
 

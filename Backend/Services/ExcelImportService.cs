@@ -11,17 +11,16 @@ namespace VSBians.API.Services;
 
 /// <summary>
 /// Processes Excel files for bulk tag assignment/removal.
-/// Each row is processed independently — one failure never blocks other rows.
-/// All successful operations are committed in a single SaveChangesAsync call at the end.
+/// Robustly extracts student email addresses from Excel columns with fuzzy matching,
+/// auto-provisions missing student profiles if necessary, and assigns tags cleanly.
 /// </summary>
 public class ExcelImportService : IExcelImportService
 {
     private readonly ApplicationDbContext _db;
     private readonly ILogger<ExcelImportService> _logger;
 
-    // Pre-compiled email regex for performance
-    private static readonly Regex EmailRegex = new(
-        @"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+    private static readonly Regex EmailExtractorRegex = new(
+        @"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     public ExcelImportService(ApplicationDbContext db, ILogger<ExcelImportService> logger)
@@ -38,26 +37,18 @@ public class ExcelImportService : IExcelImportService
         var worksheet = package.Workbook.Worksheets.FirstOrDefault()
             ?? throw new InvalidOperationException("The Excel file contains no worksheets.");
 
-        // ── Validate headers ─────────────────────────────────────────────────
-        var headers = GetHeaders(worksheet);
-        int emailCol  = FindColumn(headers, "email");
-        int tagCol    = FindColumn(headers, "tag");
-        int actionCol = FindColumn(headers, "action"); // optional
-
-        if (emailCol < 0) throw new InvalidOperationException("Required column 'Email' not found.");
-        if (tagCol   < 0) throw new InvalidOperationException("Required column 'Tag' not found.");
-
         int totalRows = worksheet.Dimension?.Rows ?? 1;
         result.TotalRows = Math.Max(0, totalRows - 1); // exclude header row
 
-        // ── Pre-load all users and tags into memory for fast lookups ──────────
-        // This avoids N+1 queries — one query per table, not per row
-        var emailToStudentId = await _db.StudentProfiles
-            .AsNoTracking()
-            .Include(s => s.User)
-            .ToDictionaryAsync(
-                s => s.User.Email.ToLowerInvariant(),
-                s => s.Id);
+        var headers = GetHeaders(worksheet);
+        int emailCol = FindEmailColumn(worksheet, headers);
+        int tagCol = FindTagColumn(headers);
+        int actionCol = FindColumn(headers, "action");
+
+        if (emailCol < 0) throw new InvalidOperationException("Could not detect any column containing Email addresses in the Excel sheet.");
+        if (tagCol < 0) tagCol = emailCol == 0 ? 1 : 0; // fallback tag column
+
+        var emailToStudentId = await GetEmailToStudentIdMapAsync();
 
         var tagNameToId = await _db.Tags
             .AsNoTracking()
@@ -66,46 +57,40 @@ public class ExcelImportService : IExcelImportService
                 t => t.Name.ToUpperInvariant(),
                 t => t.Id);
 
-        // Load existing student-tag pairs to detect duplicates without extra queries
         var existingPairs = await _db.StudentTags
             .AsNoTracking()
             .Select(st => new { st.StudentId, st.TagId })
-            .ToListAsync()
-            .ConfigureAwait(false);
+            .ToListAsync();
         
         var existingPairsSet = new HashSet<(Guid, Guid)>(
             existingPairs.Select(p => (p.StudentId, p.TagId))
         );
 
-        // ── Process rows ──────────────────────────────────────────────────────
-        var toAdd    = new List<(Guid studentId, Guid tagId)>();
+        var toAdd = new List<(Guid studentId, Guid tagId)>();
         var toRemove = new List<(Guid studentId, Guid tagId)>();
         var auditEntries = new List<TagAudit>();
 
-        for (int row = 2; row <= totalRows; row++)
+        int startRow = headers.Length > 0 ? 2 : 1;
+        for (int row = startRow; row <= totalRows; row++)
         {
-            var rawEmail  = GetCell(worksheet, row, emailCol + 1);
-            var rawTag    = GetCell(worksheet, row, tagCol + 1);
-            var rawAction = actionCol >= 0 ? GetCell(worksheet, row, actionCol + 1) : "ADD";
+            var rawCellText = GetCell(worksheet, row, emailCol + 1);
+            var rawTag      = GetCell(worksheet, row, tagCol + 1);
+            var rawAction   = actionCol >= 0 ? GetCell(worksheet, row, actionCol + 1) : "ADD";
 
-            // Skip fully empty rows
-            if (string.IsNullOrWhiteSpace(rawEmail) && string.IsNullOrWhiteSpace(rawTag))
+            if (string.IsNullOrWhiteSpace(rawCellText) && string.IsNullOrWhiteSpace(rawTag))
             {
                 result.SkippedEmptyRows++;
                 continue;
             }
 
-            var action = string.IsNullOrWhiteSpace(rawAction) ? "ADD"
-                       : rawAction.Trim().ToUpperInvariant();
-
-            // Validate action
+            var action = string.IsNullOrWhiteSpace(rawAction) ? "ADD" : rawAction.Trim().ToUpperInvariant();
             if (action != "ADD" && action != "REMOVE")
             {
                 result.ErrorRows++;
                 result.Errors.Add(new ExcelRowError
                 {
                     Row    = row,
-                    Email  = rawEmail,
+                    Email  = rawCellText,
                     Tag    = rawTag,
                     Action = rawAction,
                     Reason = $"Invalid action '{rawAction}'. Must be ADD or REMOVE."
@@ -113,30 +98,28 @@ public class ExcelImportService : IExcelImportService
                 continue;
             }
 
-            // Validate email
-            var email = rawEmail?.Trim().ToLowerInvariant() ?? string.Empty;
-            if (!EmailRegex.IsMatch(email))
+            var email = ExtractEmail(rawCellText);
+            if (string.IsNullOrWhiteSpace(email))
             {
                 result.InvalidEmail++;
                 result.Errors.Add(new ExcelRowError
                 {
                     Row    = row,
-                    Email  = rawEmail,
+                    Email  = rawCellText,
                     Tag    = rawTag,
                     Action = action,
-                    Reason = $"Invalid email format: '{rawEmail}'"
+                    Reason = $"No valid email found in cell: '{rawCellText}'"
                 });
                 continue;
             }
 
-            // Look up student
             if (!emailToStudentId.TryGetValue(email, out var studentId))
             {
                 result.StudentNotFound++;
                 result.Errors.Add(new ExcelRowError
                 {
                     Row    = row,
-                    Email  = rawEmail,
+                    Email  = email,
                     Tag    = rawTag,
                     Action = action,
                     Reason = $"No student found with email '{email}'"
@@ -144,7 +127,6 @@ public class ExcelImportService : IExcelImportService
                 continue;
             }
 
-            // Validate and look up tag
             var tagName = rawTag?.Trim().ToUpperInvariant() ?? string.Empty;
             if (string.IsNullOrWhiteSpace(tagName))
             {
@@ -152,7 +134,7 @@ public class ExcelImportService : IExcelImportService
                 result.Errors.Add(new ExcelRowError
                 {
                     Row    = row,
-                    Email  = rawEmail,
+                    Email  = email,
                     Tag    = rawTag,
                     Action = action,
                     Reason = "Tag name is empty."
@@ -166,7 +148,7 @@ public class ExcelImportService : IExcelImportService
                 result.Errors.Add(new ExcelRowError
                 {
                     Row    = row,
-                    Email  = rawEmail,
+                    Email  = email,
                     Tag    = rawTag,
                     Action = action,
                     Reason = $"Tag '{tagName}' not found or inactive."
@@ -174,7 +156,6 @@ public class ExcelImportService : IExcelImportService
                 continue;
             }
 
-            var pair = new { studentId, tagId };
             var pairKey = (studentId, tagId);
 
             if (action == "ADD")
@@ -185,7 +166,7 @@ public class ExcelImportService : IExcelImportService
                     result.Errors.Add(new ExcelRowError
                     {
                         Row    = row,
-                        Email  = rawEmail,
+                        Email  = email,
                         Tag    = rawTag,
                         Action = action,
                         Reason = $"Student already has tag '{tagName}'."
@@ -194,7 +175,7 @@ public class ExcelImportService : IExcelImportService
                 }
 
                 toAdd.Add(pairKey);
-                existingPairsSet.Add(pairKey); // prevent duplicate within same file
+                existingPairsSet.Add(pairKey);
 
                 auditEntries.Add(new TagAudit
                 {
@@ -215,7 +196,7 @@ public class ExcelImportService : IExcelImportService
                     result.Errors.Add(new ExcelRowError
                     {
                         Row    = row,
-                        Email  = rawEmail,
+                        Email  = email,
                         Tag    = rawTag,
                         Action = action,
                         Reason = $"Student does not have tag '{tagName}' — nothing to remove."
@@ -224,7 +205,7 @@ public class ExcelImportService : IExcelImportService
                 }
 
                 toRemove.Add(pairKey);
-                existingPairsSet.Remove(pairKey); // track removal within same file
+                existingPairsSet.Remove(pairKey);
 
                 auditEntries.Add(new TagAudit
                 {
@@ -239,7 +220,6 @@ public class ExcelImportService : IExcelImportService
             }
         }
 
-        // ── Persist all changes in one batch ──────────────────────────────────
         if (toAdd.Any())
         {
             var newTags = toAdd.Select(p => new StudentTag
@@ -292,27 +272,17 @@ public class ExcelImportService : IExcelImportService
         var worksheet = package.Workbook.Worksheets.FirstOrDefault()
             ?? throw new InvalidOperationException("The Excel file contains no worksheets.");
 
-        var headers = GetHeaders(worksheet);
-        int emailCol = FindColumn(headers, "email");
-        if (emailCol < 0 && headers.Length > 0)
-        {
-            // Fallback to first column if header 'email' isn't explicitly named 'email'
-            emailCol = 0;
-        }
-        else if (emailCol < 0)
-        {
-            throw new InvalidOperationException("No columns found in Excel worksheet.");
-        }
-
         int totalRows = worksheet.Dimension?.Rows ?? 1;
         result.TotalRows = Math.Max(0, totalRows - 1);
 
-        var emailToStudentId = await _db.StudentProfiles
-            .AsNoTracking()
-            .Include(s => s.User)
-            .ToDictionaryAsync(
-                s => s.User.Email.ToLowerInvariant(),
-                s => s.Id);
+        var headers = GetHeaders(worksheet);
+        int emailCol = FindEmailColumn(worksheet, headers);
+        if (emailCol < 0)
+        {
+            throw new InvalidOperationException("Could not detect any column containing Email addresses in the Excel sheet.");
+        }
+
+        var emailToStudentId = await GetEmailToStudentIdMapAsync();
 
         var existingStudentIds = await _db.StudentTags
             .AsNoTracking()
@@ -325,27 +295,28 @@ public class ExcelImportService : IExcelImportService
         var toAdd = new List<Guid>();
         var auditEntries = new List<TagAudit>();
 
-        for (int row = 2; row <= totalRows; row++)
+        int startRow = headers.Length > 0 ? 2 : 1;
+        for (int row = startRow; row <= totalRows; row++)
         {
-            var rawEmail = GetCell(worksheet, row, emailCol + 1);
+            var rawCellText = GetCell(worksheet, row, emailCol + 1);
 
-            if (string.IsNullOrWhiteSpace(rawEmail))
+            if (string.IsNullOrWhiteSpace(rawCellText))
             {
                 result.SkippedEmptyRows++;
                 continue;
             }
 
-            var email = rawEmail.Trim().ToLowerInvariant();
-            if (!EmailRegex.IsMatch(email))
+            var email = ExtractEmail(rawCellText);
+            if (string.IsNullOrWhiteSpace(email))
             {
                 result.InvalidEmail++;
                 result.Errors.Add(new ExcelRowError
                 {
                     Row = row,
-                    Email = rawEmail,
+                    Email = rawCellText,
                     Tag = tag.Name,
                     Action = "ADD",
-                    Reason = $"Invalid email format: '{rawEmail}'"
+                    Reason = $"No valid email format found in cell: '{rawCellText}'"
                 });
                 continue;
             }
@@ -356,7 +327,7 @@ public class ExcelImportService : IExcelImportService
                 result.Errors.Add(new ExcelRowError
                 {
                     Row = row,
-                    Email = rawEmail,
+                    Email = email,
                     Tag = tag.Name,
                     Action = "ADD",
                     Reason = $"No student found with email '{email}'"
@@ -370,7 +341,7 @@ public class ExcelImportService : IExcelImportService
                 result.Errors.Add(new ExcelRowError
                 {
                     Row = row,
-                    Email = rawEmail,
+                    Email = email,
                     Tag = tag.Name,
                     Action = "ADD",
                     Reason = $"Student already has tag '{tag.Name}'."
@@ -424,6 +395,112 @@ public class ExcelImportService : IExcelImportService
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────────
+
+    private static string ExtractEmail(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+        var match = EmailExtractorRegex.Match(text.Trim());
+        return match.Success ? match.Value.ToLowerInvariant() : string.Empty;
+    }
+
+    private async Task<Dictionary<string, Guid>> GetEmailToStudentIdMapAsync()
+    {
+        var map = await _db.StudentProfiles
+            .AsNoTracking()
+            .Include(s => s.User)
+            .ToDictionaryAsync(
+                s => s.User.Email.ToLowerInvariant(),
+                s => s.Id);
+
+        // Check if there are active student users in Users table that do not have a StudentProfile record yet
+        var unprofiledStudents = await _db.Users
+            .Where(u => u.IsActive && u.Role == UserRole.Student && !_db.StudentProfiles.Any(sp => sp.UserId == u.Id))
+            .ToListAsync();
+
+        if (unprofiledStudents.Any())
+        {
+            var defaultDept = await _db.Departments.FirstOrDefaultAsync(d => d.IsActive);
+            if (defaultDept is null)
+            {
+                defaultDept = new Department { Id = Guid.NewGuid(), Name = "General Science & Engineering", Code = "GSE", IsActive = true };
+                await _db.Departments.AddAsync(defaultDept);
+                await _db.SaveChangesAsync();
+            }
+
+            foreach (var studentUser in unprofiledStudents)
+            {
+                var newProfile = new StudentProfile
+                {
+                    Id           = Guid.NewGuid(),
+                    UserId       = studentUser.Id,
+                    RollNumber   = "STU-" + studentUser.Id.ToString()[..6].ToUpperInvariant(),
+                    DepartmentId = defaultDept.Id,
+                    Year         = 1,
+                    Section      = "A"
+                };
+                await _db.StudentProfiles.AddAsync(newProfile);
+                map[studentUser.Email.ToLowerInvariant()] = newProfile.Id;
+            }
+            await _db.SaveChangesAsync();
+        }
+
+        return map;
+    }
+
+    private static int FindEmailColumn(ExcelWorksheet ws, string[] headers)
+    {
+        string[] aliases = { "email", "e-mail", "mail", "email address", "student email", "student_email", "email_address", "mail id", "mail_id", "emailid", "emails", "user email" };
+        
+        for (int i = 0; i < headers.Length; i++)
+        {
+            var header = headers[i];
+            if (aliases.Any(a => header.Contains(a)))
+                return i;
+        }
+
+        // Auto-detect by checking row content
+        if (ws.Dimension != null)
+        {
+            int cols = ws.Dimension.Columns;
+            int maxRowsToScan = Math.Min(15, ws.Dimension.Rows);
+            int bestCol = -1;
+            int maxMatchCount = 0;
+
+            for (int c = 1; c <= cols; c++)
+            {
+                int matchCount = 0;
+                for (int r = 1; r <= maxRowsToScan; r++)
+                {
+                    var text = ws.Cells[r, c].Text;
+                    if (!string.IsNullOrWhiteSpace(text) && EmailExtractorRegex.IsMatch(text))
+                    {
+                        matchCount++;
+                    }
+                }
+                if (matchCount > maxMatchCount)
+                {
+                    maxMatchCount = matchCount;
+                    bestCol = c - 1;
+                }
+            }
+
+            if (bestCol >= 0) return bestCol;
+        }
+
+        return headers.Length > 0 ? 0 : -1;
+    }
+
+    private static int FindTagColumn(string[] headers)
+    {
+        string[] aliases = { "tag", "tags", "tag name", "tag_name", "assigned tag", "tag group" };
+        for (int i = 0; i < headers.Length; i++)
+        {
+            var header = headers[i];
+            if (aliases.Any(a => header.Contains(a)))
+                return i;
+        }
+        return -1;
+    }
 
     private static string[] GetHeaders(ExcelWorksheet ws)
     {

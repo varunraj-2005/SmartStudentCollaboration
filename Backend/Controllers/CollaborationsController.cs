@@ -14,7 +14,7 @@ namespace VSBians.API.Controllers;
 [ApiController]
 [Route("api/collaborations")]
 [Tags("Collaborations")]
-[Authorize(Policy = "StudentOnly")]
+[Authorize]
 [Produces("application/json")]
 public class CollaborationsController : ControllerBase
 {
@@ -28,10 +28,10 @@ public class CollaborationsController : ControllerBase
     }
 
     /// <summary>
-    /// Create a new collaboration request.
-    /// The authenticated student becomes the creator.
+    /// Create a new collaboration request (Staff or Admin only).
     /// </summary>
     [HttpPost]
+    [Authorize(Policy = "StaffOrAdmin")]
     [ProducesResponseType(typeof(ApiResponse<CollaborationRequestDto>), 201)]
     [ProducesResponseType(typeof(ApiResponse<object>), 400)]
     [ProducesResponseType(typeof(ApiResponse<object>), 401)]

@@ -46,6 +46,10 @@ export const AppRouter = () => {
                             element: <StudentProfile />,
                         },
                         {
+                            path: 'students/:id',
+                            element: <StudentProfile />,
+                        },
+                        {
                             path: 'assignments',
                             element: <AssignmentList />,
                         },

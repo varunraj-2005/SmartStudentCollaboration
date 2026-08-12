@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import { useAuthStore } from '../../../stores/authStore';
 import { apiClient } from '../../../api/axios';
 import { User, Mail, Building, Phone, BookOpen, Target, Settings, BrainCircuit, GraduationCap } from 'lucide-react';
 import { toast } from 'sonner';
 
 export const StudentProfile = () => {
+    const { id } = useParams<{ id?: string }>();
     const { user } = useAuthStore();
     const [profile, setProfile] = useState<any>(null);
     const [loading, setLoading] = useState(true);
@@ -14,11 +16,13 @@ export const StudentProfile = () => {
 
     useEffect(() => {
         fetchProfile();
-    }, [user?.id]);
+    }, [id, user?.id]);
 
     const fetchProfile = async () => {
+        setLoading(true);
         try {
-            const res = await apiClient.get('/students/me');
+            const endpoint = id ? `/students/${id}` : '/students/me';
+            const res = await apiClient.get(endpoint);
             setProfile(res.data.data);
         } catch (err) {
             toast.error('Failed to load profile');

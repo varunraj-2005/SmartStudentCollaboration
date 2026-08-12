@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
+import { useAuthStore } from '../../../stores/authStore';
 import { apiClient } from '../../../api/axios';
-import { Plus, Users, Clock, ArrowRight, X } from 'lucide-react';
+import { Plus, Users, Clock, ArrowRight, X, BookOpen } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 
 export const CollaborationList = () => {
+    const { user } = useAuthStore();
     const [collabs, setCollabs] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -16,6 +18,8 @@ export const CollaborationList = () => {
         numberOfMembers: 3,
         deadline: ''
     });
+
+    const isStaffOrAdmin = user?.role === 'Teacher' || user?.role === 'Admin';
 
     const fetchCollabs = () => {
         setLoading(true);
@@ -68,16 +72,30 @@ export const CollaborationList = () => {
             <div className="flex items-center justify-between">
                 <div>
                     <h1 className="text-3xl font-bold tracking-tight">Collaboration Hub</h1>
-                    <p className="text-muted-foreground mt-1">Connect with peers on interesting projects.</p>
+                    <p className="text-muted-foreground mt-1">Connect with peers and view assigned project collaborations.</p>
                 </div>
-                <button
-                    onClick={() => setIsModalOpen(true)}
-                    className="inline-flex items-center gap-2 bg-primary text-primary-foreground hover:bg-primary/90 px-4 py-2 rounded-md font-medium text-sm transition-colors cursor-pointer"
-                >
-                    <Plus className="h-4 w-4" />
-                    Create Project
-                </button>
+                {isStaffOrAdmin && (
+                    <button
+                        onClick={() => setIsModalOpen(true)}
+                        className="inline-flex items-center gap-2 bg-primary text-primary-foreground hover:bg-primary/90 px-4 py-2 rounded-md font-medium text-sm transition-colors cursor-pointer"
+                    >
+                        <Plus className="h-4 w-4" />
+                        Create Project
+                    </button>
+                )}
             </div>
+
+            {!isStaffOrAdmin && (
+                <div className="p-4 bg-primary/10 border border-primary/20 rounded-xl flex items-center justify-between gap-4 text-xs font-semibold text-primary">
+                    <div className="flex items-center gap-2">
+                        <BookOpen className="h-4 w-4 shrink-0 text-primary" />
+                        <span>Students view teacher assignments and complete assigned tasks here. To work on your assignments, visit the Assignments section.</span>
+                    </div>
+                    <Link to="/assignments" className="px-3 py-1.5 bg-primary text-primary-foreground rounded hover:bg-primary/90 transition-colors shrink-0">
+                        Go to Assignments
+                    </Link>
+                </div>
+            )}
 
             {loading ? (
                 <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">

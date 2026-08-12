@@ -53,7 +53,6 @@ public class StudentsController : ControllerBase
 
     /// <summary>Get the current student's own profile (convenience endpoint).</summary>
     [HttpGet("me")]
-    [Authorize(Policy = "StudentOnly")]
     public async Task<IActionResult> GetMyProfile()
     {
         try

@@ -114,29 +114,25 @@ public class AnnouncementService : IAnnouncementService
     public async Task<PagedResponse<AnnouncementDto>> GetForStudentAsync(
         Guid studentId, int page, int pageSize)
     {
-        // Return announcements where the student has a notification
-        var q = _db.Notifications
+        var studentUserId = await _db.StudentProfiles
+            .Where(s => s.Id == studentId)
+            .Select(s => s.UserId)
+            .FirstOrDefaultAsync();
+
+        var q = _db.Announcements
             .AsNoTracking()
-            .Include(n => n.Announcement)
-                .ThenInclude(a => a!.Creator)
-            .Include(n => n.Announcement)
-                .ThenInclude(a => a!.AnnouncementTags)
-                    .ThenInclude(at => at.Tag)
-            .Include(n => n.Announcement)
-                .ThenInclude(a => a!.Notifications)
-            .Where(n => n.UserId == (
-                _db.StudentProfiles
-                    .Where(s => s.Id == studentId)
-                    .Select(s => s.UserId)
-                    .FirstOrDefault())
-                && n.Announcement != null
-                && n.Announcement!.IsActive);
+            .Include(a => a.Creator)
+            .Include(a => a.AnnouncementTags).ThenInclude(at => at.Tag)
+            .Include(a => a.Notifications)
+            .Where(a => a.IsActive && (
+                !a.AnnouncementTags.Any() ||
+                a.Notifications.Any(n => n.UserId == studentUserId)
+            ));
 
         var total = await q.CountAsync();
         var skip  = (Math.Max(1, page) - 1) * pageSize;
-        var items = await q.OrderByDescending(n => n.CreatedAt)
+        var items = await q.OrderByDescending(a => a.CreatedAt)
             .Skip(skip).Take(pageSize)
-            .Select(n => n.Announcement!)
             .ToListAsync();
 
         return PagedResponse<AnnouncementDto>.Create(items.Select(Map), total, page, pageSize);
